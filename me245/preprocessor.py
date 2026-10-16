@@ -1,13 +1,13 @@
 import pandas as pd
 import numpy as np 
 import torch
-
+import config
 class Preprocessor:
     
     def machine_learning_data_extraction(self, df_data_to_extract):
         df = df_data_to_extract.copy()
         df = df[['date', 'open', 'high', 'low', 'close', 'adjclose', 'volume']] # ensures that it only contains those columns
-        #this can indicate sudden stock splits, indicate someone pumping and dumping, or potential insider training  build up if there is a sustained high volume diff
+        #this can indicate sudden stock splits, indicate someone pumping and dumping, or potential insider trading build up if there is a sustained high volume diff
         minimum_rolling_window_volume = df['volume'].rolling(3).mean()
         df['short_mid_diff_volume'] = df['volume'].rolling(6).mean() - minimum_rolling_window_volume
         df['short_long_diff_volume'] = df['volume'].rolling(12).mean() - minimum_rolling_window_volume
@@ -24,7 +24,7 @@ class Preprocessor:
         df['log_high_change'] = np.log(df['high'].clip(lower=1e-9) / df['high'].shift(1).clip(lower=1e-9))
         df['log_close_change'] = np.log(df['close'].clip(lower=1e-9) / df['close'].shift(1).clip(lower=1e-9))
         df['log_open_change'] = np.log(df['open'].clip(lower=1e-9) / df['open'].shift(1).clip(lower=1e-9))
-        df['log_volume_change'] = np.log(df['volume'].clip(lower=1e-9) / df['volume'].shift(1).clip(lower=1e-9)) # numerators need to be clipped as well to stop -inf errors in the preprocessor
+        df['log_volume_change'] = np.log1p(df['volume']) - np.log1p(df['volume'].shift(1)) # do log1p(x) as it ensures there isn't extreme skewing when the denomenator is 0 (calculates ln(1 + x))
         
         #checks the difference between close and open against the open value.
         #shift() returns the df but moves them back by + if you do -1 it moves them down by 1
@@ -37,17 +37,17 @@ class Preprocessor:
         df = df.set_index('date')
         
         #we need to drop all data with missing columns
-        df = df.dropna(axis =0, how = 'any')#axis (1 is column 0 is row), how refers to what scenario to drop a collumn (all - all are missing and any - any values are missing), and no need to worry about threshold as there are 1000 datapoints per file
+        df = df.dropna(axis =0, how = 'any')#axis (1 is column 0 is row), how refers to what scenario to drop a column (all - all are missing and any - any values are missing), and no need to worry about threshold as there are at least 1000 datapoints per file
         #potential noise from raw values
         df = df.drop(columns=['open', 'high', 'low', 'close', 'adjclose', 'volume'])
-        #normalize all scales so that before data concatination all data is on the same scale and can see what is an outlier for the model so no characters must be used in any feature
+        #normalize all scales so that before data concatenation all data is on the same scale and can see what is an outlier for the model so no characters must be used in any feature
         df = (df - df.mean()) / df.std()
         
         
         return df
     
     def _extract_season(self,month):
-        #month is a numeriacal value
+        #month is a numerical value
         if month in [12,1,2]:
             return 1
         elif month in [3,4,5]:
@@ -57,10 +57,10 @@ class Preprocessor:
         elif month in [9,10,11]:
             return 4
         
-    def create_sequences(self,dataset_extracted ,window_size = 15):
+    def create_sequences(self,dataset_extracted ,window_size = config.WINDOW_SIZE):
         #dataset_extracted is a df
-        #Each window will be 60 days and a list of individual tensors will store these said windows
-        #Also df headers are removed when coverted to numpy so there is no need to worry about removing them. I had to check online.
+        #Each window will be window_size (15) days and a list of individual tensors will store these said windows
+        #Also df headers are removed when converted to numpy so there is no need to worry about removing them. I had to check online.
         #The torch.tensor converts the numpy array (previously a df) to a tensor while maintaining its shape and columns
         #There is no need to worry about having no titles as the extracted datasets are always created in the same order
         list_of_tensor_sequences = []

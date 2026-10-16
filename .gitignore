@@ -1,6 +1,7 @@
 # Python cache
 __pycache__/
 *.pyc
+me245/pytest.ini
 
 # Editor settings
 .vscode/

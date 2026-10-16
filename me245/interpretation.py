@@ -3,21 +3,23 @@ import matplotlib.pyplot as plt
 import pandas as pd
 import matplotlib.dates as mdates
 from matplotlib.ticker import EngFormatter
+
+import config
     
 class Interpretation:
-    def interpretation_collection(self, scores, predictions,data_extracted, path_name, isolation_forest_model):
-        #with_name() allows me to change the name of the stem path
-        self.shap_diagrams(path_name / "shap.png", isolation_forest_model, data_extracted, scores)
-        self.anomaly_score_histogram( scores, predictions, path_name / "histogram.png")
-        self.scatter_graph_representation( scores, predictions,data_extracted, path_name / "scatter.png")
+    def interpretation_collection(self, label, score, data_extracted, path_name, isolation_forest_model):
+        #path_name is the asset's output folder so each chart is saved inside it
+        self.shap_diagrams(path_name / "shap.png", isolation_forest_model, data_extracted, label)
+        self.anomaly_score_histogram( label, score, path_name / "histogram.png")
+        self.scatter_graph_representation( label, score,data_extracted, path_name / "scatter.png")
         
-    def scatter_graph_representation(self, scores, predictions,data_extracted, path_name):
+    def scatter_graph_representation(self, label, score,data_extracted, path_name):
        
         # Add scores and labels to dataframe
-        data_extracted['anomaly_score'] = predictions
-        data_extracted['is_anomaly'] = scores
+        data_extracted['anomaly_score'] = score
+        data_extracted['is_anomaly'] = label
         filtered_anomaly = data_extracted[data_extracted['is_anomaly'] == -1] #this line also keeps the corresponding rows index after the filter to make sure it matches with the dataextracted df
-        #subplots() returns two thing figure-the overall container and axes - the actual plot area where you draw things
+        #subplots() returns two things figure-the overall container and axes - the actual plot area where you draw things
         figure, axis = plt.subplots(figsize=(20,7)) # width then height
         #scatter call for normal points
         axis.scatter(data_extracted.index, data_extracted['anomaly_score'],color = 'steelblue',alpha = 1)#x-axis then y-axis and alpha is the transparency
@@ -27,18 +29,19 @@ class Interpretation:
         axis.set_xlabel("anomaly date")#xaxis label, font size, font weight, font colour
         axis.set_ylabel("anomaly score")
         plt.xticks(filtered_anomaly.index,rotation = 90, fontsize= 7)
-        plt.title("Diagram of the varying anomaly scores against index occurance")
-        plt.tight_layout()#Prevents lables from being cut off
+        plt.title("Diagram of the varying anomaly scores against index occurrence")
+        plt.tight_layout()#Prevents labels from being cut off
         plt.savefig(path_name)#save figure to a file 
+        plt.close()
         
         
 
-    def anomaly_score_histogram(self,scores,predictions,path_name):
-        normal_scores = predictions[scores == 1]
-        anomaly_scores = predictions[scores == -1] #has to be -1 as thats the designation for anomalies
+    def anomaly_score_histogram(self, label, score, path_name):
+        normal_score = score[label == 1]
+        anomaly_score = score[label == -1] #has to be -1 as that's the designation for anomalies
         plt.figure(figsize=(14,5))
-        plt.hist([normal_scores,anomaly_scores],label = ["normal_data", "anomaly data"], color = ['skyblue', 'salmon'], alpha = 0.6)#datasets, bin -column width, labels(tuple or list), colour,edgecolor, alpha - transparancy
-        plt.axvline(x=0,color='black',linewidth = 1)#draws a verticle line to seperate the two datatypes for easier readability
+        plt.hist([normal_score,anomaly_score],label = ["normal_data", "anomaly data"], color = ['skyblue', 'salmon'], alpha = 0.6)#datasets, bin -column width, labels(tuple or list), colour,edgecolor, alpha - transparency
+        plt.axvline(x=0,color='black',linewidth = 1)#draws a vertical line to separate the two datatypes for easier readability
         plt.title("Histogram of normal data and anomaly data scores")
         plt.ylabel("frequency")
         plt.xlabel("anomaly_score")
@@ -46,8 +49,8 @@ class Interpretation:
         plt.figtext(0.5, 0.01,
             "Distribution of Isolation Forest decision-function scores. "
             "Days scoring below 0 are flagged to be likely anomalous — "
-            f"{(predictions < 0).sum()} of {len(predictions)} days "
-            f"({100 * (predictions < 0).mean():.1f}%). "
+            f"{(score < 0).sum()} of {len(score)} days "
+            f"({100 * (score < 0).mean():.1f}%). "
             "The contamination parameter (1%) is an assumed outlier fraction "
             "set at training, so the realised flag rate on unseen data varies.",
             ha="center", fontsize=9, style="italic", wrap=True)
@@ -56,9 +59,9 @@ class Interpretation:
         plt.close()
         
         
-    def shap_diagrams(self,path_name, isolation_forest_model, data_extracted, scores):
-        explainedModel = shap.TreeExplainer(isolation_forest_model) # tree explainer takes the fitted sklearn model and learns how the tree structure splits the data(becuase of its training). 
-        list_of_anomaly_points = data_extracted[scores == -1] #we only want the shap for anomalies
+    def shap_diagrams(self,path_name, isolation_forest_model, data_extracted, label):
+        explainedModel = shap.TreeExplainer(isolation_forest_model) # tree explainer takes the fitted sklearn model and learns how the tree structure splits the data(because of its training). 
+        list_of_anomaly_points = data_extracted[label == -1] #we only want the shap for anomalies
         shap_values_model = explainedModel.shap_values(list_of_anomaly_points)# for each row it explains how much each feature contributed to its anomaly score
         shap.summary_plot(shap_values_model, list_of_anomaly_points,plot_type="bar", show=False)
         plt.savefig(path_name)#save figure to a file 
@@ -67,11 +70,11 @@ class Interpretation:
 
     def anomaly_autocorrelation_scatter_graph(self, path_name, file_to_predict,
                                         anomalous_window_start_dates,
-                                        flag_fraction =0.05, window_size = 15):
+                                        flag_fraction =0.05, window_size = config.WINDOW_SIZE):
         dates = pd.to_datetime(file_to_predict['date'])
         columns_not_date = [ column for column in file_to_predict.columns if column != 'date']
-        n_flagged = sum(len(g) for g in anomalous_window_start_dates) #Number of flagged dates within the dataset
-        n_windows = len(file_to_predict) - window_size #The limit the windows can start at
+        n_flagged = sum(len(g) for g in anomalous_window_start_dates) #Number of flagged windows within the dataset
+        n_windows = len(file_to_predict) - window_size #Total number of windows (one per possible start position)
         
         #figure represents the whole image and axes is an array of individual plots, one per row.
         #len(columns),1: the grid layout, as rows then columns. You get one row per data column (OHLCAV)
@@ -82,14 +85,14 @@ class Interpretation:
                                     figsize=(16, 3 * len(columns_not_date)), sharex=True)
         
         
-        #Zip() takes two or more lists and walks through them together. On each step ti hands you one item from each list as  a pair.
+        #Zip() takes two or more lists and walks through them together. On each step it hands you one item from each list as  a pair.
         # set_major_formatter() - Sets the function that turns each labelled tick value into text.
-        # ENgFormatter - It writes numbers with metric prefixes, like engineering notation e.g. 2,500 = 2.5k and 40,000,000 = 40M
+        # EngFormatter - It writes numbers with metric prefixes, like engineering notation e.g. 2,500 = 2.5k and 40,000,000 = 40M
         for axis, column in zip(axes, columns_not_date):
                     axis.scatter(dates, file_to_predict[column], color='steelblue', s=12)
                     for group in anomalous_window_start_dates:
                         start = dates[group[0]]
-                        end   = dates[min(group[-1] + window_size, len(dates) - 1)]# chooses the last group flagged or last possible position to flag
+                        end   = dates[min(group[-1] + window_size, len(dates) - 1)]# end of the group's last window (its start + window_size), capped at the final date of the dataset
                         axis.axvspan(start, end, color='red', alpha=0.2)
                     axis.set_ylabel(column)
                     if column == 'volume':
@@ -101,9 +104,9 @@ class Interpretation:
             start = dates[group[0]]
             #top.get_ylim() - returns the current y-axis range of the top plot as a pair (bottom, top)
             top.annotate(str(start.date()), xy=(start, top.get_ylim()[1]),
-                            rotation=90, fontsize=7, va='top', ha='right') # last two variables are postions
+                            rotation=90, fontsize=7, va='top', ha='right') # last two variables are positions
             
-        #Locatior decides where ticks are placed and formatter decides what text each tick shows.
+        #Locator decides where ticks are placed and formatter decides what text each tick shows.
         #mdates.MonthLocator(interval=2): puts a tick on the 1st of every 2nd month.
         axes[-1].xaxis.set_major_locator(mdates.MonthLocator(interval=2))#Sets where the tick marks go on the bottom plot's date axis.
         axes[-1].xaxis.set_major_formatter(mdates.DateFormatter('%Y-%m'))

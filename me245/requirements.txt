@@ -6,3 +6,28 @@ joblib==1.5.3
 torch==2.12.0
 shap==0.48.0
 yfinance==1.2.0
+
+Yes. The code works now, so these are improvements rather than fixes. I'd do them roughly in this order.
+
+## Small bugs
+1. **`scatter_graph_representation` never closes its figure** ([interpretation.py:32](me245/interpretation.py#L32)). The other chart functions call `plt.close()`, but this one doesn't, so every Isolation Forest prediction leaves a figure open in memory. After about 20 predictions in one session, matplotlib starts warning, and figures can bleed into each other. Add `plt.close()` after the `savefig`.
+2. **The start-up notice in `data_loader.py`** says "2-second buffer" (the code waits 5 seconds) and claims caching that doesn't exist.
+
+## Robustness
+3. **Zero-volume days create extreme feature values.** SHEL.L has volume 0 before about 2004. `log_volume_change` then becomes log(1e-9 / real volume), around −20, which dominates the z-score normalisation. Dropping or flagging rows where `volume == 0` in the preprocessor would stop data errors from looking like anomalies.
+4. **Errors during training crash the whole program.** `model_training_ui` raises `ValueError` for an invalid file or an empty folder, and `data_loader` calls `sys.exit()`. Catching these in `loop_for_ui` and printing the message would return the user to the menu instead.
+5. **Paths only work when the program is run from inside `me245/`.** A small `config.py` with `BASE = Path(__file__).parent` and the folder paths built from it makes it work from anywhere. That matters for someone cloning the repo.
+
+## Reproducibility
+6. **Fix random seeds:** `torch.manual_seed(...)` before training, and `random_state=...` in the `IsolationForest`. At the moment every training run gives slightly different results, so the numbers in your README can't be reproduced exactly.
+
+## Code quality
+7. **One window-size constant.** The value 15 appears separately in `preprocessor.py`, `interpretation.py` and `ui_controller.py` (`> 15`), and 210 (15 × 14) is hard-coded in `autoencoder.py` and the manager. Changing the window size currently means finding all of them. Define it once and derive 210 from it.
+8. **The swapped `scores`/`prediction` names** in `IsolationForestManager.prediction` and through `interpretation.py`.
+9. **A few pytest tests**, e.g. that `create_sequences` returns shape (n − 15, 15, 14), that save then load gives identical predictions, and that `select_directories` rejects out-of-range input. Even three tests make a portfolio repo stand out.
+
+## Optional
+10. Move each model's data preparation into its own `training_loop` and `prediction`, removing the `isinstance` branches in `ui_controller.py`. This makes full use of the base class.
+11. `file_validation` also rewrites the CSV (sorting, deduplicating, dropping NaNs). Either rename it to reflect that, or split it into validating and cleaning.
+
+If you only do a few: 1 and 2 take a minute each, and 3 and 6 improve the actual results you report.

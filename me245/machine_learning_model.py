@@ -1,9 +1,10 @@
 from abc import ABC, abstractmethod
 
 class MachineLearningModel(ABC):
-    #ABC = Abstract Base Classs: it only defines what every model must provide
+    #ABC = Abstract Base Class: it only defines what every model must provide
     def __init__(self):
         self.model_name = "Unknown model"
+        self.model_seed = 0
       
     @abstractmethod
     def training_loop(self):

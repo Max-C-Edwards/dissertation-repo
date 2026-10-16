@@ -6,32 +6,30 @@ import joblib
 
 class IsolationForestManager(MachineLearningModel):
     def __init__(self, contamination_input):
-        # Contamination is the expected % of anomalies (e.g., 3%)
+        # Contamination is the expected % of anomalies (0.01 = 1% is passed in by ui_controller)
         """
         Initialize the Isolation Forest model.
-        
-        :param n_estimators: Number of base estimators (trees) in the ensemble.
-        :param contamination: Proportion of outliers in the data (0 < contamination <= 0.5).
-        :param random_state: Random seed for reproducibility.
-        :param n_jobs: decide how many cores are being used
-        :param max_samples: decides how many data points will be randomly sampled per tree to be isolated
-        :param warmstart: decides if it will continue based off of the previously made trees
-        :param bootstrap: It decides if each tree uses a random sample with or without replacement (the latter by default)
+
+        :param contamination_input: Proportion of outliers expected in the data (0 < contamination <= 0.5).
+        The model is set up with:
+        n_estimators = 200: Number of base estimators (trees) in the ensemble.
+        n_jobs = -1: uses all available cores.
+        Every other parameter (e.g. max_samples, random_state, bootstrap) is left at scikit-learn's default.
         """
         super().__init__()
         self.model_name  = "Isolation Forest"
-        self.isolation_forest = IsolationForest(n_estimators = 200, contamination=contamination_input, n_jobs=-1)
+        self.isolation_forest = IsolationForest(n_estimators = 200, contamination=contamination_input, n_jobs=-1, random_state = self.model_seed)
     
     def training_loop(self,train):
-        #Each time .fit() is called completely overwrites it previous training each time it is called so it needs to train all in one go
+        #Each time .fit() is called completely overwrites its previous training each time it is called so it needs to train all in one go
         self.isolation_forest.fit(train) #O(nlogn) time complexity for training
     
     def prediction(self,unseen_data):
         #For each observation, tells whether or not (+1 or -1) it should be considered as an inlier according to the fitted model.
-        scores = self.isolation_forest.predict(unseen_data)
+        label = self.isolation_forest.predict(unseen_data)
         #The anomaly score of the input samples. The lower, the more abnormal. Negative scores represent outliers, positive scores represent inliers.
-        prediction = self.isolation_forest.decision_function(unseen_data)#the list of
-        return scores, prediction
+        score = self.isolation_forest.decision_function(unseen_data)#the list of decision function scores, one per day
+        return label, score
     
     def save(self, path):
         path.parent.mkdir(parents=True,exist_ok=True)

@@ -10,6 +10,28 @@ A terminal-based Python tool that trains two unsupervised ML models — an Isola
 
 ---
 
+## Contents
+
+- [Key results](#key-results)
+- [Quickstart](#quickstart)
+- [Project structure](#project-structure)
+- [How it works](#how-it-works)
+  - [Data loading](#data-loading-data_loaderpy)
+  - [Feature engineering](#feature-engineering-preprocessorpy)
+  - [Models](#models)
+  - [Saving and loading models](#saving-and-loading-models)
+- [Output charts](#output-charts)
+- [Interpretability](#interpretability)
+- [Known limitations](#known-limitations)
+- [Design decisions](#design-decisions)
+- [Future work](#future-work)
+- [Data format](#data-format)
+- [Hardware](#hardware)
+- [Dependencies](#dependencies)
+- [Legal notice](#legal-notice)
+
+---
+
 ## Key results
 
 - **Training corpus:** 50 assets of daily data from 2015-01-01 to 2021-01-01, covering large-cap equities (e.g. AAPL, JPM, XOM), index ETFs (SPY, QQQ), commodity futures (gold, silver, copper, crude oil, natural gas) and cryptocurrencies (BTC-USD, ETH-USD).
@@ -47,11 +69,10 @@ me245/CSV_Files_unseen_dataset/
 
 ### 3. Run
 
-Run the program from **inside the `me245` folder**, as all data and output paths are relative to it:
+All data and output paths are set in `config.py` relative to the `me245` folder, so the program can be started from any directory:
 
 ```bash
-cd me245
-python ui_controller.py
+python me245/ui_controller.py
 ```
 
 Menu options:
@@ -60,8 +81,20 @@ Menu options:
 [0] Extract stock market data  — download OHLCV data from Yahoo Finance
 [1] Isolation Forest           — train the classical model, generate predictions, optionally save the model
 [2] Autoencoder                — train the deep learning model, generate predictions, optionally save the model
-[3] Load model                 — load a saved model and go straight to predictions (in progress)
+[3] Load model                 — load a saved model and go straight to predictions
+[4] Exit
 ```
+
+If something goes wrong during an option (for example, no training files or too few valid ones), the program prints the reason and returns to the menu instead of closing.
+
+### 4. Run the tests
+
+```bash
+cd me245
+pytest -v
+```
+
+The tests cover the preprocessor (window shapes, and finite features when volume is zero) and dataset validation (missing columns, too few rows, and cleaning a deliberately messy file). They use temporary files, so they never touch your data folders.
 
 ---
 
@@ -69,7 +102,8 @@ Menu options:
 
 | File | Responsibility |
 |---|---|
-| `ui_controller.py` | Entry point and terminal menu; runs the train → predict → save flow |
+| `ui_controller.py` | Entry point and terminal menu; runs the train → predict → save flow, and loading |
+| `config.py` | Folder paths and shared constants (window size, feature count, network input size) |
 | `data_loader.py` | Downloads data from Yahoo Finance and validates CSV files |
 | `preprocessor.py` | Feature engineering and sliding-window creation |
 | `machine_learning_model.py` | Abstract base class defining the interface every model implements |
@@ -77,6 +111,7 @@ Menu options:
 | `autoencoder.py` | Autoencoder network architecture (PyTorch) |
 | `autoencoder_model_manager.py` | Autoencoder training, prediction, saving and loading |
 | `interpretation.py` | Charts and SHAP explanations |
+| `tests/` | pytest tests for preprocessing and dataset validation (settings in `pytest.ini`) |
 
 ---
 
@@ -86,7 +121,8 @@ Menu options:
 
 - **Automatic download:** enter one or more ticker symbols (e.g. `AAPL`, `^GSPC`) and a date range. Each ticker is downloaded separately via `yfinance`, so one failed request does not lose the others, and the program pauses 5 seconds after each batch of downloads to avoid rate limiting. Files are saved as `<TICKER>_<start>_<end>.csv`, so the asset and date range can be read from the file name.
 - **Manual CSV:** drop your own files into the unverified folder. Validation runs automatically and moves passing files to the verified folder.
-- **Validation rules:** required columns `date`, `open`, `high`, `low`, `close`, `adjclose`, `volume`; at least 1,000 rows; duplicate dates removed; chronological order enforced. Files that fail stay in the unverified folder.
+- **Validation and cleaning:** each file must contain the columns `date`, `open`, `high`, `low`, `close`, `adjclose` and `volume`. Column headings are lower-cased and stripped of spaces, rows are sorted by date, duplicate dates are removed, and rows missing any of the required values are dropped (gaps in any extra columns are ignored). The file must still have at least 1,000 rows **after** this cleaning. Files that fail stay in the unverified folder with a message explaining why.
+- **Files are cleaned in place:** a file that passes is saved back with the cleaning applied, so keep a copy of the original if you need it.
 
 Missing values are not imputed; rows with gaps are dropped. Methods such as linear interpolation or forward-fill would introduce artificial regularity that could hide genuine anomalies.
 
@@ -101,11 +137,13 @@ Raw OHLCV values are transformed into 14 normalised features per trading day bef
 | Intraday structure | `difference_open_close`, `difference_high_low` | Intraday movement and range relative to the open price |
 | Seasonal | `month`, `season` | Encodes recurring seasonal patterns so predictable cyclical behaviour is not flagged as anomalous |
 
+`log_volume_change` is calculated as `log1p(volume today) − log1p(volume yesterday)`, where `log1p(x) = ln(1 + x)`. For normal trading volumes this equals the usual log change, but days with zero volume give a finite value instead of an undefined or extreme one (see [Design decisions](#design-decisions)).
+
 Each file is z-score normalised using its own statistics. This acts as a simple per-asset calibration: every file enters the models with comparable numeric ranges, at the cost of discarding differences in absolute scale and volatility between assets. See [Design decisions](#design-decisions).
 
 ### Models
 
-Both models inherit from the abstract base class `MachineLearningModel`, which defines the shared interface: `training_loop`, `prediction`, `save` and `load`. A new model object is created for every training run, so each run starts from scratch.
+Both models inherit from the abstract base class `MachineLearningModel`, which defines the shared interface: `training_loop`, `prediction`, `save` and `load`. A new model object is created for every training run, so each run starts from scratch. Both use a fixed random seed (`model_seed = 0`), so training the same data twice gives the same model.
 
 **Isolation Forest** (`isolation_forest_manager.py`)
 
@@ -120,7 +158,7 @@ Encoder:  210 → 42 (Tanh) → 21 (Tanh)
 Decoder:  21  → 42 (Tanh) → 210
 ```
 
-Tanh activations are used on the hidden layers to preserve the negative values produced by z-score normalisation (ReLU would clip them to zero). The output layer is linear, so reconstructions are not limited to [-1, 1] and extreme z-scores can still be represented. The two-stage encoder (roughly 20% then 10% of the input width) forces real compression while keeping enough capacity to learn general features of a window; sensitivity to these widths has not yet been tested.
+The layer widths are derived from `config.py` (the input width divided by 5, then by 2), so changing the window size or feature count resizes the network automatically. Tanh activations are used on the hidden layers to preserve the negative values produced by z-score normalisation (ReLU would clip them to zero). The output layer is linear, so reconstructions are not limited to [-1, 1] and extreme z-scores can still be represented. The two-stage encoder (roughly 20% then 10% of the input width) forces real compression while keeping enough capacity to learn general features of a window; sensitivity to these widths has not yet been tested.
 
 The network is trained file by file for 20 epochs per file, in batches of 32 windows, using MSE loss and the Adam optimiser (learning rate 0.0001, gradient clipping at a norm of 1.0).
 
@@ -136,6 +174,8 @@ After predictions, you can save the trained model to `me245/saved_models/`. Each
 | Isolation Forest | `joblib` | `Isolation Forest_2026-10-09_14-31-12.joblib` |
 
 Only the autoencoder's learned weights are saved, not the whole Python object, so a saved file stays loadable even if the code around it is reorganised. It is loaded with `weights_only=True`, which only allows tensors to be deserialised. Only load `.joblib` files you created yourself: joblib uses pickle, which can run code while loading.
+
+To reuse a saved model, choose `[3] Load model`. The menu lists the files in `saved_models/`, and the file extension decides which kind of model is created (`.pt` for the autoencoder, `.joblib` for the Isolation Forest). The program then goes straight to predictions. If a file can't be loaded (for example, it is corrupted or was saved by a different network architecture), the reason is shown and you return to the menu.
 
 ---
 
@@ -205,7 +245,7 @@ SHAP has not yet been applied to the autoencoder. The planned approach is per-fe
 
 - **The autoencoder always flags 5% of windows.** The threshold is relative to each file's own error distribution, so a calm dataset still has its "top 5%" flagged, and an extremely turbulent one is capped at 5%. Flagged windows are unusual *compared with the rest of that file*, not necessarily in absolute terms.
 - **No ground truth.** There are no labelled anomalies in market data, so results are assessed qualitatively against known market events rather than with accuracy metrics.
-- **Chart title:** the Isolation Forest scatter plot's title contains a spelling error ("occurance"), which will be corrected in a future update.
+- **Long runs of zero volume are probably missing data.** A single zero-volume day can be genuine (for example, a trading halt), but some Yahoo Finance histories report zero volume for years at a time (e.g. SHEL.L before about 2004). Anything flagged in such a period may reflect data quality rather than market behaviour.
 
 ---
 
@@ -215,17 +255,24 @@ SHAP has not yet been applied to the autoencoder. The planned approach is per-fe
 
 **Separate save formats.** Each model saves in its library's standard format (`joblib` for scikit-learn, a PyTorch `state_dict` for the autoencoder) and adds its own file extension. The extension also tells the loader which model class to create.
 
+**Validation cleans files in place.** A file that passes validation is saved back with the cleaning applied (sorted by date, duplicate dates removed, incomplete rows dropped). This lets users see exactly which files are invalid, since they stay in the unverified folder, and replace them, and cleaned files don't need preparing again by hand. Each file is checked and released one at a time, which keeps validation lightweight. Because a user's own file is overwritten, only rows missing a *required* value are dropped: blank cells in any extra columns are ignored, so additional data the user keeps in the file is not lost.
+
+**Zero trading volume is kept, not removed.** A day with zero volume can be real information, such as a trading halt or an illiquid asset, which an anomaly detector should see. Instead of removing those rows, `log_volume_change` uses `log1p`, so zero volumes produce finite, consistent values. An earlier version clipped zeros to 10⁻⁹ before taking logs, which produced values of roughly 25–35 in magnitude (compared with about ±0.5 on a normal day) that dominated the normalisation of the whole column.
+
+**Fixed random seed.** Both models use the same fixed seed, so results can be reproduced exactly. The seed was chosen once and not tuned to improve results.
+
+**One place for paths and constants.** `config.py` holds the folder paths and the window and feature sizes. The paths are built from the location of `config.py`, so the program works whichever folder it is started from, and the network's input width is calculated from the window size and feature count rather than hard-coded.
+
 **Per-file scaling and training order.** The per-file scaler and the file-by-file training schedule depend on each other: because every file is normalised to the same distribution shape, training on files one after another behaves almost identically to training on them combined. If the scaler were changed to a single fit across the whole corpus, training should move to combined, shuffled windows from all files at the same time; otherwise the files become genuinely different tasks, and training sequentially would bias the model towards the last file trained.
 
 ---
 
 ## Future work
 
-- Loading saved models from the menu (option `[3]`, in progress)
 - Export of flagged rows to CSV
 - Per-feature reconstruction error for the autoencoder
 - Statistical validation of flagged windows, e.g. comparing lag-1 autocorrelation and volatility in flagged and normal windows
-- Unit tests for preprocessing, windowing and save/load
+- More tests, e.g. that a saved and reloaded model gives identical predictions
 - GPU device placement (`.to(device)`) for the model and batches
 
 ---
@@ -236,8 +283,10 @@ SHAP has not yet been applied to the autoencoder. The planned approach is per-fe
 |---|---|
 | Required columns | `date`, `open`, `high`, `low`, `close`, `adjclose`, `volume` |
 | Minimum rows | 1,000 trading days |
-| Missing values | Rows with any missing value are dropped |
-| Date ordering | Chronological; enforced automatically |
+| Missing values | Rows missing a required value are dropped; gaps in extra columns are ignored |
+| Date ordering | Sorted automatically; duplicate dates removed |
+| Column headings | Case and spaces don't matter (`Adj Close` becomes `adjclose`) |
+| Cleaning | Applied to the file itself, so keep a copy of your original |
 | File naming | `<TICKER>_<YYYY-MM-DD>_<YYYY-MM-DD>.csv` recommended |
 
 The models learn general "normal" behaviour across all training assets, so anomalies are flagged relative to broad market norms, not to a single asset's own history.
@@ -263,6 +312,7 @@ RAM: no minimum is enforced, but Isolation Forest training loads all training fi
 | `torch` (PyTorch) | Autoencoder neural network |
 | `shap` | Isolation Forest interpretability |
 | `matplotlib` | Charts |
+| `pytest` | Running the tests |
 
 See `requirements.txt` for pinned versions.
 
