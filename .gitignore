@@ -1,18 +1,15 @@
 # Python cache
 __pycache__/
 *.pyc
-me245/pytest.ini
+dissertation/pytest.ini
 
 # Editor settings
 .vscode/
 
 # Trained models
-me245/saved_models/
+dissertation/saved_models/
 
-# Generated outputs
-me245/File_of_outcomes/
 
 # Downloaded market data
-me245/CSV_Files_training_verified/
-me245/CSV_Files_training_unverified/
-me245/CSV_Files_unseen_dataset/
+dissertation/CSV_Files_training_unverified/
+dissertation/CSV_Files_unseen_dataset/
