@@ -63,7 +63,7 @@ class MainControllerUI:
             dataset_list = []
             for file_path in all_sub_directories:
                 
-                if self.loader.load_and_clean_valid_dataset(file_path):
+                if self.loader.clean_valid_dataset(file_path) is not None:
                     data_collected = pd.read_csv(file_path)
                     dataset_list.append(self.preprocessor.machine_learning_data_extraction(data_collected))
                     
@@ -115,9 +115,10 @@ class MainControllerUI:
                 #we need to call a directory the file_name to store the outcome
                 asset_prediction = prediction_outcome / file_selected.stem
                 asset_prediction.mkdir(parents=True,exist_ok=True)
-                if self.loader.load_and_clean_valid_dataset(file_selected):
+                
+                file_to_predict = self.loader.clean_valid_dataset(file_selected)
+                if file_to_predict is not None:
                     print("The file is valid to make prediction\n")
-                    file_to_predict = pd.read_csv(file_selected)
                     
                     
                     #here we make predictions depending on which model is in use. we apply the model and create an output
@@ -240,7 +241,7 @@ class MainControllerUI:
             
             except Exception as error:
                 #catches any errors from any option and returns to main menu
-                print(f"Something went wrong: {error}")
+                print(f"Something went wrong: {type(error).__name__}: {error}")
             print("="*60)
             print("\n") 
         

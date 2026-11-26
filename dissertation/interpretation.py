@@ -1,4 +1,5 @@
 import shap
+import textwrap
 import matplotlib.pyplot as plt
 import pandas as pd
 import matplotlib.dates as mdates
@@ -12,8 +13,9 @@ class Interpretation:
         self.shap_diagrams(path_name / "shap.png", isolation_forest_model, data_extracted, label)
         self.anomaly_score_histogram( label, score, path_name / "histogram.png")
         self.scatter_graph_representation( label, score,data_extracted, path_name / "scatter.png")
-        
-    def scatter_graph_representation(self, label, score,data_extracted, path_name):
+    
+
+    def scatter_graph_representation(self, label, score,data_extracted, path_name, group_number_of_dates = 5):
        
         # Add scores and labels to dataframe
         data_extracted['anomaly_score'] = score
@@ -26,14 +28,51 @@ class Interpretation:
         #scatter call for anomaly points
         axis.scatter(filtered_anomaly.index, filtered_anomaly['anomaly_score'],color = 'red',alpha = 1)#normal is +1 and an anomaly is -1
         axis.axhline(y = 0,color = 'black', linewidth=1) # draws a horizontal line across the entire plot at a given y value. y being where the line sits(threshold),color of line, linewidth,linestyle,label - text shown for legend
-        axis.set_xlabel("anomaly date")#xaxis label, font size, font weight, font colour
-        axis.set_ylabel("anomaly score")
-        plt.xticks(filtered_anomaly.index,rotation = 90, fontsize= 7)
-        plt.title("Diagram of the varying anomaly scores against index occurrence")
-        plt.tight_layout()#Prevents labels from being cut off
-        plt.savefig(path_name)#save figure to a file 
-        plt.close()
         
+        #bottom axis: a regular date tick every 2 months, the same as the autoencoder chart
+        axis.xaxis.set_major_locator(mdates.MonthLocator(interval=2))
+        axis.xaxis.set_major_formatter(mdates.DateFormatter('%Y-%m'))
+        plt.setp(axis.get_xticklabels(), rotation=90, fontsize=8)
+        axis.set_xlabel("date")#xaxis label, font size, font weight, font colour
+        axis.set_ylabel("anomaly score")
+        
+        #Group up anomaly dates to be shown above the graph
+        position = data_extracted.index.get_indexer(filtered_anomaly.index) # .index will return all the dates and get_indexer will assign index numbers to the anomaly values based on their position in all the dates
+        groups = [[]]
+        for counter, date in enumerate(filtered_anomaly.index):
+            if position[counter] - position[counter - 1] < group_number_of_dates:
+                groups[-1].append(date)
+            else:
+                groups.append([date])
+        
+        #now create the string of labels to append to the top
+        labels = []
+        for group in groups:
+            first = group[0]
+            if len(group) == 1:
+                #append the first date
+                labels.append(first.strftime('%Y-%m-%d'))
+            else:
+                #append the first and last date labels
+                last = group[-1]
+                labels.append(f"{first.strftime('%Y-%m-%d')} to {last.strftime('%Y-%m-%d')} days")
+        
+        #top axis: one label per group of flagged days
+        top = axis.twiny() #Creates a new set of axes on top of the existing plot. It shares the y-axis but has its own x-axis drawn along the top edge
+        top.set_xlim(axis.get_xlim())#It is used to set the new axis within the same range as the bottom one by copying it
+        top.set_xticks([mdates.date2num(group[len(group)//2]) for group in groups])#
+        top.set_xticklabels(labels, rotation = 90, fontsize = 8)
+        
+        
+        #caption listing every flagged day and its score, so no date is lost by grouping
+        flagged_text = ", ".join(f"{date:%Y-%m-%d} ({anomaly_score:+.3f})" for date, anomaly_score in filtered_anomaly['anomaly_score'].items())
+        axis.annotate(textwrap.fill(f"Flagged days (score): {flagged_text}", 180),
+                        xy=(0.5, 0), xycoords=axis.xaxis.label, xytext=(0, -8), textcoords='offset points',
+                        ha="center", va="top", fontsize=9, style="italic")
+
+        axis.set_title("Isolation Forest anomaly score per trading day")
+        figure.savefig(path_name, bbox_inches="tight")
+        plt.close(figure)
         
 
     def anomaly_score_histogram(self, label, score, path_name):
@@ -89,15 +128,15 @@ class Interpretation:
         # set_major_formatter() - Sets the function that turns each labelled tick value into text.
         # EngFormatter - It writes numbers with metric prefixes, like engineering notation e.g. 2,500 = 2.5k and 40,000,000 = 40M
         for axis, column in zip(axes, columns_not_date):
-                    axis.scatter(dates, file_to_predict[column], color='steelblue', s=12)
-                    for group in anomalous_window_start_dates:
-                        start = dates[group[0]]
-                        end   = dates[min(group[-1] + window_size, len(dates) - 1)]# end of the group's last window (its start + window_size), capped at the final date of the dataset
-                        axis.axvspan(start, end, color='red', alpha=0.2)
-                    axis.set_ylabel(column)
-                    if column == 'volume':
-                        axis.yaxis.set_major_formatter(EngFormatter())
-        
+            axis.scatter(dates, file_to_predict[column], color='steelblue', s=12)
+            for group in anomalous_window_start_dates:
+                start = dates[group[0]]
+                end   = dates[min(group[-1] + window_size, len(dates) - 1)]# end of the group's last window (its start + window_size), capped at the final date of the dataset
+                axis.axvspan(start, end, color='red', alpha=0.2)
+            axis.set_ylabel(column)
+            if column == 'volume':
+                axis.yaxis.set_major_formatter(EngFormatter())
+
         # band start-date annotations on the top panel only
         top = axes[0] #selects the first plot
         for group in anomalous_window_start_dates:

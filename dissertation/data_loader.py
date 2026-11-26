@@ -42,7 +42,7 @@ class DataLoader:
                 file_name = file_path.stem
                 if file_path.suffix == ".csv":
                     print(f"File name: {file_name}  File size: {file_path.stat().st_size / 1024:.2f}Kb   File type: {file_path.suffix}.\n")
-                    if self.load_and_clean_valid_dataset(file_path):
+                    if self.clean_valid_dataset(file_path, save_to_file = True) is not None:
                         #you would want to store all the paths that are valid for training and prediction to be in the verified folder
                         print(f"The file {file_name} is a valid file for the models training process.\n")
                         datasets_paths_verified.append(file_path)
@@ -73,7 +73,7 @@ class DataLoader:
         else:
             raise Exception("There aren't enough valid files for the model to be trained on (it must be at least 10).\n")
         
-    def load_and_clean_valid_dataset(self,file_path):
+    def clean_valid_dataset(self,file_path, save_to_file = False):
         #this checks if the path to the file actually exists
         if not file_path.exists():
             raise ValueError(f"Error: the file '{file_path.name}' doesn't exist.")
@@ -107,9 +107,10 @@ class DataLoader:
                 return None
             
             #saves the ordering to the file in a csv
-            df_dataset.to_csv(file_path, index=False)
+            if save_to_file == True:
+                df_dataset.to_csv(file_path, index=False)
             
-            return True
+            return df_dataset
         except Exception as file_error:
             raise Exception(f"System could not read the file {file_path.name} as a df: {file_error}")
         
@@ -174,7 +175,7 @@ class DataLoader:
                             #this line adds the designated file path to the path class the '/' gets overloaded and is now a function that adds it to the path using the correct slash for the operating system
                             directory = directory / f"{name_of_market}_{start_date_dataset}_{end_date_dataset}.csv"
                             data.to_csv(directory, index=False, encoding="utf-8")
-                            
+                    
                     #need to wait frequent requests may cause it to stop and deny further access
                     #if there is a problem in access for developers or markers please delete the associated cookies to yfinance to reset this problem
                     time.sleep(5)

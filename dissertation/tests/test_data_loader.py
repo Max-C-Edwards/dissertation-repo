@@ -25,7 +25,7 @@ def test_missing_column_is_rejected(tmp_path):
     
     fake_data.to_csv(path, index = False)
     
-    result = DataLoader().load_and_clean_valid_dataset(path)
+    result = DataLoader().clean_valid_dataset(path)
     
     #not allows for False or none
     assert not result
@@ -40,7 +40,7 @@ def test_too_few_rows(tmp_path):
         
     fake_data.to_csv(path, index = False)
         
-    result = DataLoader().load_and_clean_valid_dataset(path)
+    result = DataLoader().clean_valid_dataset(path)
     
     assert not result
     
@@ -58,11 +58,11 @@ def test_valid_messy_file(tmp_path):
                 
     fake_data.to_csv(path, index = False)
         
-    result = DataLoader().load_and_clean_valid_dataset(path)
+    result = DataLoader().clean_valid_dataset(path, save_to_file = True)
     
     saved = pd.read_csv(path)
     
-    assert result
+    assert result is not None
     assert 'open' in saved
     assert len(saved) == 4000
     assert pd.to_datetime(saved['date']).is_monotonic_increasing
